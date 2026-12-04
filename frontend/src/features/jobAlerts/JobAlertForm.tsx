@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { getApiError, inputClass } from "../auth/formUtils";
+import { getApiError } from "../auth/formUtils";
+import WorkspaceDialog from "../../components/WorkspaceDialog";
 import type { JobAlert, JobAlertPayload } from "./types";
 
 const MAX_SKILLS = 25;
+const inputClass = "ws-control mt-1";
 
 interface JobAlertFormProps {
   alert: JobAlert | null;
@@ -80,24 +82,22 @@ export default function JobAlertForm({ alert, onSave, onClose }: JobAlertFormPro
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="job-alert-form-title" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
-      <div className="mx-auto my-6 w-full max-w-3xl rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl sm:p-7">
-        <div className="flex items-start justify-between gap-4"><div><h2 id="job-alert-form-title" className="text-xl font-semibold">{alert ? "Edit job alert" : "Create job alert"}</h2><p className="mt-1 text-sm text-slate-400">All populated criteria must match a job.</p></div><button type="button" aria-label="Close job alert form" disabled={saving} onClick={onClose} className="rounded-lg px-2 py-1 text-xl text-slate-400 hover:bg-white/5 hover:text-white">×</button></div>
-        {error && <div role="alert" className="mt-5 rounded-lg bg-red-400/10 px-3 py-2 text-sm text-red-200">{error}</div>}
-        <form onSubmit={(event) => void submit(event)} className="mt-6 grid gap-5 sm:grid-cols-2">
-          <label className="text-sm text-slate-300 sm:col-span-2">Alert name <span className="text-slate-500">(optional)</span><input autoFocus maxLength={255} className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="Python Backend Jobs" /></label>
-          <label className="text-sm text-slate-300">Keywords<input maxLength={255} className={inputClass} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="Python Developer" /></label>
-          <label className="text-sm text-slate-300">Location<input maxLength={255} className={inputClass} value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Bangalore" /></label>
-          <label className="text-sm text-slate-300">Work mode<select className={inputClass} value={workMode} onChange={(event) => setWorkMode(event.target.value as typeof workMode)}><option value="">Any mode</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On-site</option></select></label>
-          <label className="text-sm text-slate-300">Employment type<select className={inputClass} value={employmentType} onChange={(event) => setEmploymentType(event.target.value as typeof employmentType)}><option value="">Any type</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="contract">Contract</option><option value="internship">Internship</option><option value="temporary">Temporary</option></select></label>
-          <label className="text-sm text-slate-300">Minimum experience<input type="number" min="0" step="1" className={inputClass} value={experienceMin} onChange={(event) => setExperienceMin(event.target.value)} placeholder="Years" /></label>
-          <label className="text-sm text-slate-300">Maximum experience<input type="number" min="0" step="1" className={inputClass} value={experienceMax} onChange={(event) => setExperienceMax(event.target.value)} placeholder="Years" /></label>
-          <label className="text-sm text-slate-300">Minimum salary<input type="number" min="0" step="0.1" className={inputClass} value={salaryMin} onChange={(event) => setSalaryMin(event.target.value)} placeholder="LPA" /></label>
-          <label className="text-sm text-slate-300">Maximum salary<input type="number" min="0" step="0.1" className={inputClass} value={salaryMax} onChange={(event) => setSalaryMax(event.target.value)} placeholder="LPA" /></label>
-          <label className="text-sm text-slate-300 sm:col-span-2">Skills<input className={inputClass} value={skills} onChange={(event) => setSkills(event.target.value)} placeholder="Python, Django, REST API" /><span className="mt-1 block text-xs text-slate-500">Separate up to 25 skills with commas.</span></label>
-          <div className="flex flex-col-reverse gap-3 sm:col-span-2 sm:flex-row sm:justify-end"><button type="button" disabled={saving} onClick={onClose} className="rounded-xl border border-slate-700 px-5 py-3 text-sm font-semibold text-slate-300">Cancel</button><button disabled={saving} className="rounded-xl bg-cyan-400 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-cyan-300 disabled:opacity-50">{saving ? "Saving…" : alert ? "Save changes" : "Create alert"}</button></div>
+    <WorkspaceDialog title={alert ? "Edit job alert" : "Create job alert"} wide busy={saving} onClose={onClose}>
+        <p className="ws-muted mt-2 text-sm">New jobs must meet every criterion you enter.</p>
+        {error && <div role="alert" className="mt-5 ws-alert wrap-anywhere">{error}</div>}
+        <form onSubmit={(event) => void submit(event)} className="mt-4 grid gap-4 sm:grid-cols-2">
+          <label className="min-w-0 text-sm font-semibold sm:col-span-2">Alert name <span className="ws-muted">(optional)</span><input autoFocus maxLength={255} className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="Python Backend Jobs" /></label>
+          <label className="min-w-0 text-sm font-semibold">Keywords<input maxLength={255} className={inputClass} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="Python Developer" /></label>
+          <label className="min-w-0 text-sm font-semibold">Location<input maxLength={255} className={inputClass} value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Bangalore" /></label>
+          <label className="min-w-0 text-sm font-semibold">Work mode<select className={inputClass} value={workMode} onChange={(event) => setWorkMode(event.target.value as typeof workMode)}><option value="">Any mode</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On-site</option></select></label>
+          <label className="min-w-0 text-sm font-semibold">Employment type<select className={inputClass} value={employmentType} onChange={(event) => setEmploymentType(event.target.value as typeof employmentType)}><option value="">Any type</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="contract">Contract</option><option value="internship">Internship</option><option value="temporary">Temporary</option></select></label>
+          <label className="min-w-0 text-sm font-semibold">Minimum experience<input type="number" min="0" step="1" className={inputClass} value={experienceMin} onChange={(event) => setExperienceMin(event.target.value)} placeholder="Years" /></label>
+          <label className="min-w-0 text-sm font-semibold">Maximum experience<input type="number" min="0" step="1" className={inputClass} value={experienceMax} onChange={(event) => setExperienceMax(event.target.value)} placeholder="Years" /></label>
+          <label className="min-w-0 text-sm font-semibold">Minimum salary<input type="number" min="0" step="0.1" className={inputClass} value={salaryMin} onChange={(event) => setSalaryMin(event.target.value)} placeholder="LPA" /></label>
+          <label className="min-w-0 text-sm font-semibold">Maximum salary<input type="number" min="0" step="0.1" className={inputClass} value={salaryMax} onChange={(event) => setSalaryMax(event.target.value)} placeholder="LPA" /></label>
+          <label className="min-w-0 text-sm font-semibold sm:col-span-2">Skills<input className={inputClass} value={skills} onChange={(event) => setSkills(event.target.value)} placeholder="Python, Django, REST API" /><span className="mt-1 block text-xs ws-muted">Separate up to 25 skills with commas.</span></label>
+          <div className="flex flex-col-reverse gap-3 sm:col-span-2 sm:flex-row sm:justify-end"><button type="button" disabled={saving} onClick={onClose} className="ws-button">Cancel</button><button disabled={saving} className="ws-button ws-button-primary">{saving ? "Saving…" : alert ? "Save changes" : "Create alert"}</button></div>
         </form>
-      </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

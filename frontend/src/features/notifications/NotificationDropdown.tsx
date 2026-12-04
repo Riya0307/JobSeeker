@@ -5,6 +5,8 @@ import type { Notification } from "./types";
 interface NotificationDropdownProps {
   notifications: Notification[];
   unreadCount: number;
+  unreadLoading: boolean;
+  unreadError: string;
   loading: boolean;
   error: string;
   markingId: number | null;
@@ -18,6 +20,8 @@ interface NotificationDropdownProps {
 export default function NotificationDropdown({
   notifications,
   unreadCount,
+  unreadLoading,
+  unreadError,
   loading,
   error,
   markingId,
@@ -32,9 +36,11 @@ export default function NotificationDropdown({
       <header className="flex items-center justify-between gap-3 ws-divider border-b px-4 py-3">
         <div>
           <h2 className="font-semibold">Notifications</h2>
-          <p className="ws-muted text-xs">{unreadCount ? `${unreadCount} unread` : "All caught up"}</p>
+          <p className="ws-muted text-xs" role="status">
+            {unreadLoading ? "Checking unread count…" : unreadError ? "Unread count unavailable" : `${unreadCount} unread`}
+          </p>
         </div>
-        <button type="button" disabled={!unreadCount || markingAll} onClick={onMarkAll} className="ws-link min-h-11 text-xs disabled:opacity-50">
+        <button type="button" disabled={!unreadCount || markingAll || markingId !== null} onClick={onMarkAll} className="ws-link min-h-11 text-xs disabled:opacity-50">
           {markingAll ? "Marking..." : "Mark all as read"}
         </button>
       </header>
@@ -44,7 +50,10 @@ export default function NotificationDropdown({
         ) : error ? (
           <div role="alert" className="ws-alert"><p>{error}</p><button type="button" onClick={onRetry} className="ws-link mt-3">Try again</button></div>
         ) : notifications.length ? (
-          <div className="space-y-2">{notifications.map((notification) => <NotificationItem key={notification.id} notification={notification} compact disabled={markingId === notification.id} onActivate={onActivate} />)}</div>
+          <ul className="space-y-2">{notifications.map((notification) => (
+            <li key={notification.id}><NotificationItem notification={notification}
+              compact disabled={markingId !== null || markingAll} onActivate={onActivate} /></li>
+          ))}</ul>
         ) : (
           <div className="ws-empty text-center"><p className="font-medium">You're all caught up</p><p className="mt-1 text-sm">No notifications yet.</p></div>
         )}

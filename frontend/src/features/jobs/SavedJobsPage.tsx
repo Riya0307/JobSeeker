@@ -78,7 +78,7 @@ export default function SavedJobsPage() {
                 {data.results.map((job) => <JobCard key={job.id} job={job} disabled={busy}
                   detailState={{ returnTo: location.pathname + location.search }} onToggleSave={(item) => void unsave(item)} />)}
               </div>
-              <Pagination light disabled={busy} page={page} count={data.count} ariaLabel="Saved job pages"
+              <Pagination disabled={busy} page={page} count={data.count} ariaLabel="Saved job pages"
                 onChange={(next) => { setParams(next > 1 ? { page: String(next) } : {}); window.scrollTo(0, 0); }} />
             </>
           ) : <JobListEmpty title="No saved jobs yet"><Link to="/jobs" className="ws-link">Find jobs</Link> and bookmark roles to revisit here.</JobListEmpty>}

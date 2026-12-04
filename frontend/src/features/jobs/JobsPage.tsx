@@ -130,6 +130,7 @@ export default function JobsPage() {
     try {
       if (job.is_saved) await jobsApi.unsaveJob(job.id); else await jobsApi.saveJob(job.id);
       setData((current) => current ? { ...current, results: current.results.map((item) => item.id === job.id ? { ...item, is_saved: !job.is_saved } : item) } : current);
+      setRetry((value) => value + 1);
     } catch (reason) { setSaveError(getApiError(reason)); } finally { setBusyId(null); }
   }
 
@@ -236,7 +237,7 @@ export default function JobsPage() {
                     detailState={{ returnTo: location.pathname + location.search }}
                     onToggleSave={(item) => void toggleSave(item)} />)}
                 </div>
-                <Pagination light page={page} count={data.count} onChange={goToPage} />
+                <Pagination page={page} count={data.count} onChange={goToPage} />
               </>
             ) : (
               <JobListEmpty title="No jobs found">

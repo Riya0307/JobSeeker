@@ -12,12 +12,34 @@ interface JobAlertCardProps {
 export default function JobAlertCard({ alert, busy, onEdit, onToggle, onDelete }: JobAlertCardProps) {
   const criteria = alertCriteria(alert);
   return (
-    <article className={`rounded-2xl border p-5 sm:p-6 ${alert.is_active ? "border-cyan-400/20 bg-slate-900/70" : "border-white/10 bg-slate-900/35 opacity-80"}`}>
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><h2 className="text-lg font-semibold text-white">{alert.name}</h2><p className="mt-1 text-xs text-slate-500">Updated {formatDate(alert.updated_at)}</p></div><span className={`w-fit rounded-full border px-3 py-1 text-xs font-semibold ${alert.is_active ? "border-emerald-400/25 bg-emerald-400/10 text-emerald-200" : "border-slate-600 bg-slate-800 text-slate-400"}`}>{alert.is_active ? "Active" : "Inactive"}</span></header>
-      <div className="mt-5 flex flex-wrap gap-2">{criteria.map((criterion) => <span key={criterion} className="rounded-full bg-white/5 px-3 py-1.5 text-sm text-slate-300">{criterion}</span>)}</div>
-      <section className="mt-5"><h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Skills</h3><div className="mt-2 flex flex-wrap gap-2">{alert.skills.length ? alert.skills.map((skill) => <span key={skill} className="rounded-full bg-cyan-400/10 px-3 py-1 text-sm text-cyan-200">{skill}</span>) : <span className="text-sm text-slate-500">Any skills</span>}</div></section>
-      <p className="mt-5 text-xs text-slate-500">Created {formatDate(alert.created_at)}{alert.last_checked_at ? ` · Last checked ${formatDate(alert.last_checked_at)}` : ""}</p>
-      <footer className="mt-5 flex flex-col gap-2 border-t border-white/10 pt-5 sm:flex-row"><button type="button" disabled={busy} onClick={() => onToggle(alert)} className="rounded-lg border border-cyan-400/25 px-4 py-2.5 text-sm font-semibold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-50">{busy ? "Updating…" : alert.is_active ? "Deactivate" : "Activate"}</button><button type="button" disabled={busy} onClick={() => onEdit(alert)} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:border-slate-500 disabled:opacity-50">Edit</button><button type="button" disabled={busy} onClick={() => onDelete(alert)} className="rounded-lg border border-red-400/25 px-4 py-2.5 text-sm font-semibold text-red-200 hover:bg-red-400/10 disabled:opacity-50">Delete</button></footer>
+    <article className="ws-card flex flex-col p-4 sm:p-5">
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <h2 className="ws-heading min-w-0 wrap-anywhere">{alert.name}</h2>
+        <span className="ws-badge" data-tone={alert.is_active ? "success" : "neutral"}>{alert.is_active ? "Active" : "Inactive"}</span>
+      </header>
+      <div className="mt-3">
+        <h3 className="text-sm font-semibold">Matching criteria</h3>
+        {criteria.length > 0 && (
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {criteria.map((criterion, index) => <li key={index} className="ws-badge max-w-full wrap-anywhere" data-tone="neutral">{criterion}</li>)}
+          </ul>
+        )}
+        <p className="ws-muted mt-2 wrap-anywhere text-sm">
+          <strong className="font-semibold">Skills</strong> · {alert.skills.length ? alert.skills.join(", ") : "Any skills"}
+        </p>
+      </div>
+      <p className="ws-muted mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        <span>Created <time dateTime={alert.created_at}>{formatDate(alert.created_at)}</time></span>
+        <span>Updated <time dateTime={alert.updated_at}>{formatDate(alert.updated_at)}</time></span>
+        {alert.last_checked_at && <span>Last checked <time dateTime={alert.last_checked_at}>{formatDate(alert.last_checked_at)}</time></span>}
+      </p>
+      <div className="mt-auto pt-4">
+        <footer className="ws-divider flex flex-wrap gap-2 border-t pt-3">
+          <button type="button" disabled={busy} onClick={() => onToggle(alert)} className="ws-button">{busy ? "Updating…" : alert.is_active ? "Deactivate" : "Activate"}</button>
+          <button type="button" disabled={busy} onClick={() => onEdit(alert)} className="ws-button">Edit</button>
+          <button type="button" disabled={busy} onClick={() => onDelete(alert)} className="ws-button ws-button-danger">Delete</button>
+        </footer>
+      </div>
     </article>
   );
 }

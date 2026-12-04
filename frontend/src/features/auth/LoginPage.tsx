@@ -12,16 +12,20 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+  const destination = from?.pathname?.startsWith("/") && !from.pathname.startsWith("//")
+    ? { pathname: from.pathname, search: from.search ?? "", hash: from.hash ?? "" }
+    : "/dashboard";
 
-  if (!isLoading && isAuthenticated) return <Navigate to="/dashboard" replace />;
+  if (!isLoading && isAuthenticated) return <Navigate to={destination} replace />;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setError("");
     try {
       await login({ email, password });
-      const destination = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/dashboard";
       navigate(destination, { replace: true });
     } catch (requestError) {
       setError(getApiError(requestError));

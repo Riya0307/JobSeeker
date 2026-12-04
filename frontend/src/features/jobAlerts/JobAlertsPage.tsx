@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import axios from "axios";
 import { getApiError } from "../auth/formUtils";
+import { EmptyState, RowsSkeleton, SectionError } from "../../components/dashboard/DashboardStates";
 import Pagination from "../jobs/Pagination";
 import * as jobAlertsApi from "./api";
 import JobAlertCard from "./JobAlertCard";
@@ -9,7 +11,8 @@ import type { JobAlert, JobAlertPayload, PaginatedJobAlerts } from "./types";
 
 export default function JobAlertsPage() {
   const [params, setParams] = useSearchParams();
-  const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
+  const requestedPage = Number(params.get("page") ?? 1);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const [data, setData] = useState<PaginatedJobAlerts | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -19,13 +22,21 @@ export default function JobAlertsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<JobAlert | null>(null);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    let active = true;
     setLoading(true); setError("");
-    try { setData(await jobAlertsApi.listJobAlerts(page)); }
-    catch (reason) { setError(`Could not load job alerts. ${getApiError(reason)}`); }
-    finally { setLoading(false); }
-  }, [page, retry]);
-  useEffect(() => { void load(); }, [load]);
+    jobAlertsApi.listJobAlerts(page).then((result) => {
+      if (active) setData(result);
+    }).catch((reason: unknown) => {
+      if (!active) return;
+      if (page > 1 && axios.isAxiosError(reason) && reason.response?.status === 404) {
+        setParams({}, { replace: true });
+      } else {
+        setError(`Could not load job alerts. ${getApiError(reason)}`);
+      }
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [page, retry, setParams]);
 
   function openCreate() { setEditing(null); setFormOpen(true); setError(""); setSuccess(""); }
   function openEdit(alert: JobAlert) { setEditing(alert); setFormOpen(true); setError(""); setSuccess(""); }
@@ -37,7 +48,7 @@ export default function JobAlertsPage() {
     setFormOpen(false); setEditing(null);
     setSuccess(editing ? "Job alert updated successfully." : "Job alert created successfully.");
     if (!editing && page !== 1) setParams(new URLSearchParams());
-    else await load();
+    else setRetry((value) => value + 1);
   }
 
   async function toggle(alert: JobAlert) {
@@ -54,17 +65,35 @@ export default function JobAlertsPage() {
       await jobAlertsApi.deleteJobAlert(alert.id);
       setSuccess("Job alert deleted successfully.");
       if (data?.results.length === 1 && page > 1) changePage(page - 1);
-      else setData((current) => current ? { ...current, count: Math.max(0, current.count - 1), results: current.results.filter((item) => item.id !== alert.id) } : current);
+      else setRetry((value) => value + 1);
     } catch (reason) { setError(`Could not delete the job alert. ${getApiError(reason)}`); }
     finally { setBusyId(null); }
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">Opportunity tracking</p><h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Job alerts</h1><p className="mt-2 max-w-2xl text-slate-400">Save deterministic search criteria and get notified when new jobs match.</p></div><button type="button" onClick={openCreate} className="rounded-xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 hover:bg-cyan-300">Create alert</button></header>
-      {success && <div role="status" className="mt-6 rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">{success}</div>}
-      {error && <div role="alert" className="mt-6 rounded-xl border border-red-400/20 bg-red-400/10 p-4 text-sm text-red-200"><p>{error}</p><button type="button" onClick={() => setRetry((value) => value + 1)} className="mt-3 font-semibold text-cyan-300">Try again</button></div>}
-      <section className="mt-8" aria-live="polite">{loading ? <div className="grid gap-5 md:grid-cols-2" aria-label="Loading job alerts">{[1, 2, 3, 4].map((item) => <div key={item} className="h-72 animate-pulse rounded-2xl bg-white/5" />)}</div> : data?.results.length ? <><p className="mb-4 text-sm text-slate-400">{data.count} {data.count === 1 ? "alert" : "alerts"}</p><div className="grid gap-5 md:grid-cols-2">{data.results.map((alert) => <JobAlertCard key={alert.id} alert={alert} busy={busyId === alert.id} onEdit={openEdit} onToggle={(item) => void toggle(item)} onDelete={(item) => void remove(item)} />)}</div><Pagination page={page} count={data.count} ariaLabel="Job alert pages" onChange={changePage} /></> : <div className="rounded-2xl border border-dashed border-slate-700 px-6 py-16 text-center"><h2 className="text-lg font-semibold">No job alerts yet</h2><p className="mt-2 text-sm text-slate-400">Create an alert to be notified when newly available jobs match your criteria.</p><button type="button" onClick={openCreate} className="mt-6 rounded-xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950">Create your first alert</button></div>}</section>
+    <main className="ws-page">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="ws-title">Job alerts</h1>
+          <p className="ws-muted mt-2 text-sm">Get notified when new jobs match your saved criteria.</p>
+        </div>
+        <button type="button" onClick={openCreate} className="ws-button ws-button-primary">Create alert</button>
+      </header>
+      {success && <p role="status" className="ws-notice mt-4">{success}</p>}
+      {error && <div className="mt-4"><SectionError message={error} onRetry={() => setRetry((value) => value + 1)} /></div>}
+      <section className="mt-5" aria-label="Job alerts">
+        {loading ? <div className="ws-card px-4"><RowsSkeleton label="Loading job alerts" /></div> :
+          data?.results.length ? (
+            <>
+              <p role="status" className="ws-muted mb-3 text-sm">{data.count.toLocaleString()} {data.count === 1 ? "alert" : "alerts"}</p>
+              <div className="grid gap-3 xl:grid-cols-2">{data.results.map((alert) => (
+                <JobAlertCard key={alert.id} alert={alert} busy={busyId === alert.id} onEdit={openEdit}
+                  onToggle={(item) => void toggle(item)} onDelete={(item) => void remove(item)} />
+              ))}</div>
+              <Pagination page={page} count={data.count} ariaLabel="Job alert pages" onChange={changePage} />
+            </>
+          ) : !error && <EmptyState title="No job alerts yet"><button type="button" onClick={openCreate} className="ws-link min-h-10">Create your first alert</button></EmptyState>}
+      </section>
       {formOpen && <JobAlertForm alert={editing} onSave={save} onClose={() => { setFormOpen(false); setEditing(null); }} />}
     </main>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import WorkspaceIcon, { type WorkspaceIconName } from "../components/WorkspaceIcon";
 import { useAuth } from "../features/auth/AuthContext";
 import NotificationBell from "../features/notifications/NotificationBell";
@@ -53,6 +53,7 @@ function AccountMenu() {
   const { pathname } = useLocation();
   const menu = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
+  const loggingOut = useRef(false);
 
   useEffect(() => {
     if (menu.current) menu.current.open = false;
@@ -67,6 +68,8 @@ function AccountMenu() {
   }, []);
 
   async function handleLogout() {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
     try {
       await logout();
     } finally {
@@ -109,9 +112,10 @@ function AccountMenu() {
 
 export default function AuthenticatedLayout() {
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+  const previousPath = useRef(pathname);
+  const content = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
-  const lightContent = ["/dashboard", "/jobs", "/matching", "/saved-jobs", "/applications", "/interviews"]
-    .some((path) => pathname === path || pathname.startsWith(`${path}/`));
   const closeDrawer = () => drawer.current?.close();
   const currentSection = groups.flatMap(({ links }) => links)
     .find(([, path]) => pathname === path || pathname.startsWith(`${path}/`))?.[0] ?? "Notifications";
@@ -123,6 +127,14 @@ export default function AuthenticatedLayout() {
     return () => desktop.removeEventListener("change", closeAtDesktop);
   }, []);
   useEffect(() => { if (drawer.current?.open) drawer.current.close(); }, [pathname]);
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    if (navigationType !== "POP") {
+      window.scrollTo(0, 0);
+      content.current?.focus({ preventScroll: true });
+    }
+  }, [pathname, navigationType]);
 
   return (
     <NotificationProvider>
@@ -162,7 +174,7 @@ export default function AuthenticatedLayout() {
               </div>
             </div>
           </header>
-          <div id="workspace-content" tabIndex={-1} className={`min-w-0 flex-1 scroll-mt-20 ${lightContent ? "" : "bg-slate-950 text-slate-100"}`}>
+          <div id="workspace-content" ref={content} tabIndex={-1} className="min-w-0 flex-1 scroll-mt-20">
             <Outlet />
           </div>
         </div>

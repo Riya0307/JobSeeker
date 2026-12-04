@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { Link, useSearchParams } from "react-router-dom";
 import { getApiError } from "../auth/formUtils";
@@ -19,7 +19,7 @@ function normalizedInterviewParams(params: URLSearchParams) {
   const status = params.get("status") as InterviewStatus | null;
   if (status && statuses.includes(status)) normalized.set("status", status);
   const page = params.get("page")?.trim();
-  if (page && /^\d+$/.test(page) && Number(page) > 1) normalized.set("page", String(Number(page)));
+  if (page && /^\d+$/.test(page) && Number.isSafeInteger(Number(page)) && Number(page) > 1) normalized.set("page", String(Number(page)));
   return normalized;
 }
 
@@ -40,20 +40,24 @@ export default function InterviewsPage() {
     if (query !== normalizedQuery) setParams(new URLSearchParams(normalizedQuery), { replace: true });
   }, [normalizedQuery, query, setParams]);
 
-  const load = useCallback(async () => {
-    const current = new URLSearchParams(normalizedQuery);
-    setLoading(true); setError("");
-    try { setData(await interviewsApi.listInterviews({ page, upcoming: current.get("upcoming") === "true", past: current.get("past") === "true", status: statuses.includes(current.get("status") as InterviewStatus) ? current.get("status") as InterviewStatus : undefined })); }
-    catch (reason) {
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    interviewsApi.listInterviews({ page, upcoming: timeFilter === "upcoming", past: timeFilter === "past", status: status || undefined }).then((result) => {
+      if (active) setData(result);
+    }).catch((reason: unknown) => {
+      if (!active) return;
       if (axios.isAxiosError(reason) && reason.response?.status === 404 && page > 1) {
-        const firstPage = new URLSearchParams(normalizedQuery); firstPage.delete("page");
-        setParams(firstPage, { replace: true }); return;
+        const firstPage = new URLSearchParams(normalizedQuery);
+        firstPage.delete("page");
+        setParams(firstPage, { replace: true });
+      } else {
+        setError(getApiError(reason));
       }
-      setError(getApiError(reason));
-    }
-    finally { setLoading(false); }
-  }, [normalizedQuery, page, retry, setParams]);
-  useEffect(() => { void load(); }, [load]);
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [normalizedQuery, page, retry, setParams, status, timeFilter]);
 
   function setFilter(time: TimeFilter, nextStatus = status) {
     const next = new URLSearchParams();
@@ -94,7 +98,7 @@ export default function InterviewsPage() {
             <>
               <p role="status" className="ws-muted mb-3 text-sm">{data.count.toLocaleString()} {data.count === 1 ? "interview" : "interviews"}</p>
               <div className="grid gap-3">{data.results.map((interview) => <InterviewCard key={interview.id} interview={interview} />)}</div>
-              <Pagination light page={page} count={data.count} ariaLabel="Interview pages" onChange={goToPage} />
+              <Pagination page={page} count={data.count} ariaLabel="Interview pages" onChange={goToPage} />
             </>
           ) : timeFilter !== "all" || status ? (
             <EmptyState title="No interviews match these filters">

@@ -102,8 +102,10 @@ export default function NotificationBell() {
         <WorkspaceIcon name="bell" />
         {!unreadLoading && unreadCount > 0 && <span className="ws-brand-mark absolute -right-1 -top-1 min-w-5 rounded-full px-1 py-0.5 text-center text-[10px] font-bold">{badge}</span>}
       </button>
-      {unreadError && !open && <button type="button" aria-label="Retry unread notification count" onClick={() => void refreshUnreadCount()} className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-300" />}
-      {open && <NotificationDropdown notifications={notifications} unreadCount={unreadCount} loading={loading} error={error} markingId={markingId} markingAll={markingAll} onActivate={(item) => void activate(item)} onMarkAll={() => void markAll()} onRetry={() => void loadLatest()} onClose={() => setOpen(false)} />}
+      {open && <NotificationDropdown notifications={notifications} unreadCount={unreadCount} unreadLoading={unreadLoading}
+        unreadError={unreadError} loading={loading} error={error} markingId={markingId} markingAll={markingAll}
+        onActivate={(item) => void activate(item)} onMarkAll={() => void markAll()}
+        onRetry={() => { void loadLatest(); void refreshUnreadCount(); }} onClose={() => setOpen(false)} />}
     </div>
   );
 }

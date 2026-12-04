@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getApiError } from "../auth/formUtils";
+import WorkspaceDialog from "../../components/WorkspaceDialog";
 import { RowsSkeleton, SectionError } from "../../components/dashboard/DashboardStates";
 import { formatDate, titleCase } from "../jobs/format";
 import * as interviewsApi from "./api";
@@ -14,7 +15,7 @@ export default function InterviewDetailPage() {
 }
 
 function InterviewDetails({ interviewId }: { interviewId: number }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const updating = useRef(false);
   const [interview, setInterview] = useState<Interview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -33,36 +34,33 @@ function InterviewDetails({ interviewId }: { interviewId: number }) {
     finally { setLoading(false); }
   }, [interviewId, retry]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!rescheduleOpen) return;
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, [rescheduleOpen]);
 
   async function changeStatus(nextStatus: "completed" | "cancelled") {
-    if (!interview || !window.confirm(`${nextStatus === "completed" ? "Mark" : "Cancel"} this interview${nextStatus === "completed" ? " as completed" : ""}?`)) return;
+    if (updating.current || !interview || !window.confirm(`${nextStatus === "completed" ? "Mark" : "Cancel"} this interview${nextStatus === "completed" ? " as completed" : ""}?`)) return;
+    updating.current = true;
     setAction(nextStatus); setError(""); setSuccess("");
     try {
       setInterview(await interviewsApi.updateInterviewStatus(interview.id, nextStatus));
       setSuccess(nextStatus === "completed" ? "Interview marked as completed." : "Interview cancelled successfully.");
     } catch (reason) { setError(getApiError(reason)); }
-    finally { setAction(null); }
+    finally { updating.current = false; setAction(null); }
   }
 
   async function reschedule(event: FormEvent) {
     event.preventDefault();
+    if (updating.current) return;
     if (!interview || !rescheduleAt) { setRescheduleError("Choose a new date and time."); return; }
     const parsed = new Date(rescheduleAt);
     if (Number.isNaN(parsed.getTime())) { setRescheduleError("Choose a valid date and time."); return; }
     if (parsed.getTime() <= Date.now()) { setRescheduleError("Choose a future date and time."); return; }
     if (parsed.getTime() === new Date(interview.scheduled_at).getTime()) { setRescheduleError("Choose a different date or time."); return; }
+    updating.current = true;
     setAction("rescheduled"); setRescheduleError(""); setError(""); setSuccess("");
     try {
       setInterview(await interviewsApi.updateInterviewStatus(interview.id, "rescheduled", parsed.toISOString()));
       setRescheduleOpen(false); setSuccess("Interview rescheduled successfully.");
     } catch (reason) { setRescheduleError(getApiError(reason)); }
-    finally { setAction(null); }
+    finally { updating.current = false; setAction(null); }
   }
 
   return (
@@ -138,15 +136,11 @@ function InterviewDetails({ interviewId }: { interviewId: number }) {
           </div>
         )}
       {rescheduleOpen && (
-        <dialog ref={dialog} className="ws-dialog w-[min(28rem,calc(100vw-2rem))]" aria-labelledby="reschedule-title"
-          onCancel={(event) => { event.preventDefault(); if (!action) setRescheduleOpen(false); }}
-          onClick={(event) => { if (event.target === event.currentTarget && !action) setRescheduleOpen(false); }}>
-          <div className="p-4 sm:p-6">
-            <h2 id="reschedule-title" className="ws-heading">Reschedule interview</h2>
+        <WorkspaceDialog title="Reschedule interview" busy={action !== null} onClose={() => setRescheduleOpen(false)}>
             <p className="ws-muted mt-2 text-sm">Choose a new date and time in your local timezone.</p>
             {rescheduleError && <p role="alert" className="ws-alert mt-3">{rescheduleError}</p>}
             <form onSubmit={(event) => void reschedule(event)} className="mt-4">
-              <label className="block text-sm font-semibold">New date and time
+              <label className="block text-sm font-semibold">New date and time (required)
                 <input autoFocus required type="datetime-local" className="ws-control mt-2 min-w-0" value={rescheduleAt}
                   onChange={(event) => setRescheduleAt(event.target.value)} />
               </label>
@@ -157,8 +151,7 @@ function InterviewDetails({ interviewId }: { interviewId: number }) {
                 </button>
               </div>
             </form>
-          </div>
-        </dialog>
+        </WorkspaceDialog>
       )}
     </main>
   );

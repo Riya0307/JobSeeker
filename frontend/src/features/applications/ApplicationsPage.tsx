@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { Link, useSearchParams } from "react-router-dom";
 import { getApiError } from "../auth/formUtils";
@@ -11,7 +11,7 @@ import type { Application, PaginatedApplications } from "./types";
 export default function ApplicationsPage() {
   const [params, setParams] = useSearchParams();
   const requestedPage = Number(params.get("page") ?? 1);
-  const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const [data, setData] = useState<PaginatedApplications | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -25,18 +25,22 @@ export default function ApplicationsPage() {
     }
   }, [page, params, setParams]);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
-    try { setData(await applicationsApi.listApplications(page)); }
-    catch (reason) {
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    applicationsApi.listApplications(page).then((result) => {
+      if (active) setData(result);
+    }).catch((reason: unknown) => {
+      if (!active) return;
       if (axios.isAxiosError(reason) && reason.response?.status === 404 && page > 1) {
-        setParams({}, { replace: true }); return;
+        setParams({}, { replace: true });
+      } else {
+        setError(getApiError(reason));
       }
-      setError(getApiError(reason));
-    }
-    finally { setLoading(false); }
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [page, retry, setParams]);
-  useEffect(() => { void load(); }, [load]);
 
   async function withdraw(application: Application) {
     if (!window.confirm(`Withdraw your application for ${application.job.title}? This cannot be reversed.`)) return;
@@ -67,7 +71,7 @@ export default function ApplicationsPage() {
                   <ApplicationCard key={application.id} application={application} withdrawing={withdrawingId === application.id}
                     onWithdraw={(item) => void withdraw(item)} />
                 ))}</div>
-                <Pagination light page={page} count={data.count} ariaLabel="Application pages" onChange={(next) => {
+                <Pagination page={page} count={data.count} ariaLabel="Application pages" onChange={(next) => {
                   setParams(next > 1 ? { page: String(next) } : {});
                   window.scrollTo(0, 0);
                 }} />

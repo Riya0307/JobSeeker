@@ -1,3 +1,4 @@
+import WorkspaceIcon from "../../components/WorkspaceIcon";
 import { formatNotificationTime, notificationPath } from "./format";
 import type { Notification } from "./types";
 
@@ -8,47 +9,27 @@ interface NotificationItemProps {
   compact?: boolean;
 }
 
-export default function NotificationItem({
-  notification,
-  onActivate,
-  disabled = false,
-  compact = false,
-}: NotificationItemProps) {
-  const interactive = !notification.is_read || Boolean(notificationPath(notification));
+export default function NotificationItem({ notification, onActivate, disabled = false, compact = false }: NotificationItemProps) {
+  const path = notificationPath(notification);
+  const interactive = !notification.is_read || Boolean(path);
   const content = (
-    <>
-      <div className="flex items-start gap-3">
-        <span
-          className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${compact ? (notification.is_read ? "bg-slate-300" : "ws-brand-mark") : (notification.is_read ? "bg-slate-700" : "bg-cyan-300")}`}
-          aria-hidden="true"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <p className={`break-words font-semibold ${compact ? "" : notification.is_read ? "text-slate-300" : "text-white"}`}>
-              {notification.title}
-            </p>
-            {!notification.is_read && <span className="sr-only">Unread notification</span>}
-          </div>
-          <p className={`mt-1 break-words text-sm leading-5 ${compact ? "ws-muted line-clamp-2" : "text-slate-400"}`}>
-            {notification.message}
-          </p>
-          <p className={`mt-2 text-xs ${compact ? "ws-muted" : "text-slate-500"}`}>{formatNotificationTime(notification.created_at)}</p>
+    <div className="flex items-start gap-3">
+      <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${notification.is_read ? "bg-slate-300" : "ws-brand-mark"}`} aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="wrap-anywhere font-semibold">{notification.title}</p>
+        {!notification.is_read && <span className="sr-only">Unread notification</span>}
+        <p className={`ws-muted mt-1 wrap-anywhere text-sm leading-relaxed ${compact ? "line-clamp-2" : ""}`}>{notification.message}</p>
+        <div className="ws-muted mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <time dateTime={notification.created_at}>{formatNotificationTime(notification.created_at)}</time>
+          {path ? <span className="ws-link inline-flex items-center gap-1">View details <WorkspaceIcon name="arrow" size={13} /></span> :
+            !notification.is_read && <span className="ws-link">Mark as read</span>}
         </div>
       </div>
-    </>
+    </div>
   );
-
-  const className = compact ? "ws-divider ws-row w-full rounded-lg border px-3 py-2.5 text-left" : `w-full rounded-xl border px-4 py-3 text-left transition ${
-    notification.is_read
-      ? "border-white/5 bg-slate-900/40"
-      : "border-cyan-400/20 bg-cyan-400/5"
-  } ${interactive ? "hover:border-cyan-400/40 hover:bg-white/5" : ""}`;
-
+  const classes = `ws-card w-full text-left ${compact ? "px-3 py-2.5" : "p-4"}`;
   return interactive ? (
-    <button type="button" disabled={disabled} onClick={() => onActivate(notification)} className={`${className} disabled:opacity-60`}>
-      {content}
-    </button>
-  ) : (
-    <div className={className}>{content}</div>
-  );
+    <button type="button" disabled={disabled} onClick={() => onActivate(notification)}
+      className={`${classes} ws-row disabled:opacity-60`}>{content}</button>
+  ) : <div className={classes}>{content}</div>;
 }

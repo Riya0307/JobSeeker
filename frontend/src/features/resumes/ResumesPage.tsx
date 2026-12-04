@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { getApiError, inputClass } from "../auth/formUtils";
+import { getApiError } from "../auth/formUtils";
+import { EmptyState, RowsSkeleton, SectionError } from "../../components/dashboard/DashboardStates";
+import WorkspaceDialog from "../../components/WorkspaceDialog";
 import * as resumesApi from "./api";
 import ParsedResumePanel from "./ParsedResumePanel";
 import type { ParsedDataSelection, ParsedResumeData, Resume } from "./types";
@@ -14,13 +16,6 @@ function formatSize(bytes: number) {
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value));
-}
-
-interface ModalProps { title: string; children: React.ReactNode; onClose: () => void }
-function Modal({ title, children, onClose }: ModalProps) {
-  return <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl"><h2 className="text-xl font-semibold">{title}</h2>{children}</div>
-  </div>;
 }
 
 export default function ResumesPage() {
@@ -130,46 +125,120 @@ export default function ResumesPage() {
   async function applyParsed(selection: ParsedDataSelection) {
     if (!reviewing) return;
     try { await resumesApi.applyParsedResume(reviewing.id, selection); setSuccess("Selected resume data was applied to your profile."); }
-    catch (reason) { setParsedError(getApiError(reason)); throw reason; }
+    catch (reason) { setParsedError(getApiError(reason)); }
+  }
+
+  function openUpload() {
+    setTitle(""); setFile(null); setUploadError(""); setUploadOpen(true);
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div><h1 className="text-3xl font-semibold tracking-tight">Resumes</h1><p className="mt-2 text-slate-400">Upload and manage the resumes you use for applications.</p></div>
-        <button onClick={() => { setUploadOpen(true); setUploadError(""); }} className="rounded-xl bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 hover:bg-cyan-300">Upload resume</button>
-      </div>
-      {success && <div role="status" className="mt-6 rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">{success}</div>}
-      {error && <div role="alert" className="mt-6 rounded-xl border border-red-400/20 bg-red-400/10 px-4 py-3 text-sm text-red-200"><p>{error}</p><button type="button" onClick={() => void load()} className="mt-3 font-semibold text-cyan-300">Try again</button></div>}
-      {loading ? <p className="mt-10 text-sm text-slate-400">Loading resumes...</p> : resumes.length === 0 ? (
-        <section className="mt-8 rounded-2xl border border-dashed border-slate-700 px-6 py-16 text-center"><h2 className="text-lg font-semibold">No resumes yet</h2><p className="mt-2 text-sm text-slate-400">Upload your first PDF resume to get started.</p></section>
-      ) : <section className="mt-8 grid gap-5 md:grid-cols-2">{resumes.map((resume) => (
-        <article key={resume.id} className="flex flex-col rounded-2xl border border-white/10 bg-slate-900/60 p-6">
-          <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{resume.title}</h2>{resume.is_primary && <span className="shrink-0 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300">★ Primary Resume</span>}</div>
-          <p className="mt-5 truncate text-sm text-slate-200" title={resume.file_name}>{resume.file_name}</p>
-          <p className="mt-1 text-xs uppercase tracking-wider text-slate-500">{resume.file_type === "application/pdf" ? "PDF" : resume.file_type} • {formatSize(resume.file_size)}</p>
-          <p className="mt-2 text-xs text-slate-400">Parsing: <span className="capitalize text-slate-200">{resume.parsing_status ?? "not requested"}</span></p>
-          <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 text-xs text-slate-500"><div><dt>Created</dt><dd className="mt-1 text-slate-300">{formatDate(resume.created_at)}</dd></div><div><dt>Updated</dt><dd className="mt-1 text-slate-300">{formatDate(resume.updated_at)}</dd></div></dl>
-          <div className="mt-6 flex flex-wrap gap-2">
-            <button onClick={() => setViewing(resume)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium hover:border-slate-500">View</button>
-            {resume.parsing_status ? <button onClick={() => void loadParsed(resume)} className="rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-medium text-cyan-300">Review parsed data</button> : <button disabled={parsingBusy !== null} onClick={() => void requestParse(resume)} className="rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-medium text-cyan-300 disabled:opacity-50">{parsingBusy === resume.id ? "Requesting..." : "Parse resume"}</button>}
-            <button onClick={() => { setEditing(resume); setEditTitle(resume.title); }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium hover:border-slate-500">Edit</button>
-            {!resume.is_primary && <button disabled={primaryBusy !== null} onClick={() => void makePrimary(resume)} className="rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-400/10 disabled:opacity-50">{primaryBusy === resume.id ? "Setting..." : "Set Primary"}</button>}
-            <button onClick={() => setDeleting(resume)} className="ml-auto rounded-lg border border-red-400/20 px-3 py-2 text-xs font-medium text-red-300 hover:bg-red-400/10">Delete</button>
-          </div>
-        </article>
-      ))}</section>}
+    <main className="ws-page">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div><h1 className="ws-title">Resumes</h1>
+          <p className="ws-muted mt-2 text-sm">Manage the resumes you use for applications. Upload PDFs up to 5 MB.</p>
+        </div>
+        <button type="button" onClick={openUpload} className="ws-button ws-button-primary">Upload resume</button>
+      </header>
+      {success && <p role="status" className="ws-notice mt-4 wrap-anywhere">{success}</p>}
+      {error && !editing && !deleting && <div className="mt-4"><SectionError message={error} onRetry={() => void load()} /></div>}
+      <section className="mt-5" aria-label="Uploaded resumes">
+        {loading ? <div className="ws-card px-4"><RowsSkeleton label="Loading resumes" /></div> :
+          resumes.length ? (
+            <div className="grid gap-3 xl:grid-cols-2">{resumes.map((resume) => (
+              <article key={resume.id} className="ws-card flex min-w-0 flex-col p-4 sm:p-5">
+                <header className="flex flex-wrap items-start justify-between gap-2">
+                  <h2 className="ws-heading min-w-0 wrap-anywhere">{resume.title}</h2>
+                  {resume.is_primary && <span className="ws-badge">Primary resume</span>}
+                </header>
+                <p className="ws-muted mt-2 wrap-anywhere text-sm">{resume.file_name}</p>
+                <p className="ws-muted mt-1 text-xs">{resume.file_type === "application/pdf" ? "PDF" : resume.file_type} · {formatSize(resume.file_size)}</p>
+                <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs">
+                  <div><dt className="ws-muted">Uploaded</dt><dd><time dateTime={resume.created_at}>{formatDate(resume.created_at)}</time></dd></div>
+                  <div><dt className="ws-muted">Updated</dt><dd><time dateTime={resume.updated_at}>{formatDate(resume.updated_at)}</time></dd></div>
+                  <div><dt className="ws-muted">Parsing</dt><dd className="capitalize">{resume.parsing_status ?? "Not requested"}</dd></div>
+                </dl>
+                <div className="mt-auto pt-4">
+                  <div className="ws-divider flex flex-wrap gap-2 border-t pt-3">
+                    <button type="button" onClick={() => setViewing(resume)} className="ws-button">View details</button>
+                    {resume.parsing_status ? (
+                      <button type="button" onClick={() => void loadParsed(resume)} className="ws-button">Review parsed data</button>
+                    ) : (
+                      <button type="button" disabled={parsingBusy !== null} onClick={() => void requestParse(resume)} className="ws-button">
+                        {parsingBusy === resume.id ? "Requesting…" : "Parse resume"}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => { setError(""); setEditing(resume); setEditTitle(resume.title); }} className="ws-button">Edit title</button>
+                    {!resume.is_primary && (
+                      <button type="button" disabled={primaryBusy !== null} onClick={() => void makePrimary(resume)} className="ws-button ws-button-primary">
+                        {primaryBusy === resume.id ? "Updating…" : "Set as primary"}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => { setError(""); setDeleting(resume); }} className="ws-button ws-button-danger">Delete</button>
+                  </div>
+                </div>
+              </article>
+            ))}</div>
+          ) : !error && <EmptyState title="No resumes yet"><button type="button" className="ws-link min-h-10" onClick={openUpload}>Upload your first resume</button></EmptyState>}
+      </section>
 
-      {uploadOpen && <Modal title="Upload Resume" onClose={() => !uploading && setUploadOpen(false)}><form onSubmit={submitUpload} className="mt-5 space-y-5">
-        {uploadError && <p role="alert" className="rounded-lg bg-red-400/10 px-3 py-2 text-sm text-red-200">{uploadError}</p>}
-        <label className="block text-sm text-slate-300">Resume Title<input autoFocus className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label className="block text-sm text-slate-300">PDF File<input type="file" accept=".pdf,application/pdf" className="mt-2 block w-full text-sm text-slate-400 file:mr-4 file:rounded-lg file:border-0 file:bg-cyan-400/10 file:px-4 file:py-2 file:text-sm file:font-medium file:text-cyan-300" onChange={(e) => { const selected = e.target.files?.[0] ?? null; setFile(selected); setUploadError(validateFile(selected)); }} /></label>
-        <p className="text-xs text-slate-500">PDF only, up to 5 MB.</p><div className="flex justify-end gap-3"><button type="button" disabled={uploading} onClick={() => setUploadOpen(false)} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button><button disabled={uploading} className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-60">{uploading ? "Uploading..." : "Upload"}</button></div>
-      </form></Modal>}
-      {viewing && <Modal title={viewing.title} onClose={() => setViewing(null)}><dl className="mt-5 space-y-3 text-sm"><div><dt className="text-slate-500">File name</dt><dd className="mt-1 break-all">{viewing.file_name}</dd></div><div><dt className="text-slate-500">File</dt><dd className="mt-1">PDF • {formatSize(viewing.file_size)}</dd></div><div><dt className="text-slate-500">Updated</dt><dd className="mt-1">{formatDate(viewing.updated_at)}</dd></div></dl><button onClick={() => setViewing(null)} className="mt-6 w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">Close</button></Modal>}
-      {editing && <Modal title="Edit Resume" onClose={() => !saving && setEditing(null)}><form onSubmit={saveTitle} className="mt-5"><label className="text-sm text-slate-300">Resume Title<input autoFocus required className={inputClass} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} /></label><div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button><button disabled={saving} className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-60">{saving ? "Saving..." : "Save"}</button></div></form></Modal>}
-      {deleting && <Modal title="Delete this resume?" onClose={() => !deleteBusy && setDeleting(null)}><p className="mt-3 text-sm text-slate-400">This action cannot be undone.</p><div className="mt-6 flex justify-end gap-3"><button disabled={deleteBusy} onClick={() => setDeleting(null)} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button><button disabled={deleteBusy} onClick={() => void confirmDelete()} className="rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{deleteBusy ? "Deleting..." : "Delete"}</button></div></Modal>}
-      {reviewing && <ParsedResumePanel resume={reviewing} data={parsed} loading={parsedLoading} error={parsedError} onClose={() => { setReviewing(null); setParsed(null); setParsedError(""); }} onRefresh={() => void loadParsed(reviewing)} onRetry={() => void requestParse(reviewing)} onApply={applyParsed} />}
+      {uploadOpen && (
+        <WorkspaceDialog title="Upload resume" busy={uploading} onClose={() => setUploadOpen(false)}>
+          <form onSubmit={submitUpload} className="mt-4 grid gap-3">
+            <label className="min-w-0 text-sm font-semibold">Resume title
+              <input autoFocus required disabled={uploading} className="ws-control mt-1" value={title} onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <label className="min-w-0 text-sm font-semibold">PDF file
+              <input type="file" required disabled={uploading} accept=".pdf,application/pdf" aria-describedby="resume-upload-help"
+                className="ws-control mt-1 block min-w-0 truncate text-sm file:mr-2 file:font-semibold"
+                onChange={(e) => { const selected = e.target.files?.[0] ?? null; setFile(selected); setUploadError(validateFile(selected)); }} />
+            </label>
+            <p id="resume-upload-help" className="ws-muted text-xs">PDF only, up to 5 MB.</p>
+            {uploadError && <p role="alert" className="ws-alert wrap-anywhere">{uploadError}</p>}
+            {uploading && <div role="status" className="ws-muted text-sm">Uploading resume…<progress aria-label="Upload in progress" className="mt-1 block w-full accent-[var(--ws-accent)]" /></div>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={uploading} onClick={() => setUploadOpen(false)} className="ws-button">Cancel</button>
+              <button type="submit" disabled={uploading} className="ws-button ws-button-primary">Upload</button>
+            </div>
+          </form>
+        </WorkspaceDialog>
+      )}
+      {viewing && (
+        <WorkspaceDialog title={viewing.title} onClose={() => setViewing(null)}>
+          <dl className="mt-4 grid gap-3 text-sm">
+            <div><dt className="ws-muted">Filename</dt><dd className="wrap-anywhere">{viewing.file_name}</dd></div>
+            <div><dt className="ws-muted">File</dt><dd>PDF · {formatSize(viewing.file_size)}</dd></div>
+            <div><dt className="ws-muted">Last updated</dt><dd><time dateTime={viewing.updated_at}>{formatDate(viewing.updated_at)}</time></dd></div>
+          </dl>
+        </WorkspaceDialog>
+      )}
+      {editing && (
+        <WorkspaceDialog title="Edit resume title" busy={saving} onClose={() => setEditing(null)}>
+          <form onSubmit={saveTitle} className="mt-4 grid gap-3">
+            <label className="text-sm font-semibold">Resume title
+              <input autoFocus required disabled={saving} className="ws-control mt-1" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+            </label>
+            {error && <p role="alert" className="ws-alert wrap-anywhere">{error}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={saving} onClick={() => setEditing(null)} className="ws-button">Cancel</button>
+              <button type="submit" disabled={saving} className="ws-button ws-button-primary">{saving ? "Saving…" : "Save"}</button>
+            </div>
+          </form>
+        </WorkspaceDialog>
+      )}
+      {deleting && (
+        <WorkspaceDialog title="Delete this resume?" busy={deleteBusy} onClose={() => setDeleting(null)}>
+          <p className="ws-muted mt-3 wrap-anywhere text-sm">Delete {deleting.title}? This action cannot be undone.</p>
+          {error && <p role="alert" className="ws-alert mt-3 wrap-anywhere">{error}</p>}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <button type="button" autoFocus disabled={deleteBusy} onClick={() => setDeleting(null)} className="ws-button">Cancel</button>
+            <button type="button" disabled={deleteBusy} onClick={() => void confirmDelete()} className="ws-button ws-button-danger">{deleteBusy ? "Deleting…" : "Delete"}</button>
+          </div>
+        </WorkspaceDialog>
+      )}
+      {reviewing && <ParsedResumePanel resume={reviewing} data={parsed} loading={parsedLoading} error={parsedError}
+        onClose={() => { setReviewing(null); setParsed(null); setParsedError(""); }} onRefresh={() => void loadParsed(reviewing)}
+        onRetry={() => void requestParse(reviewing)} onApply={applyParsed} />}
     </main>
   );
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { tokenStorage } from "../../api/client";
 import * as authApi from "./api";
 import type { AuthPayload, AuthUser, RegistrationPayload } from "./types";
@@ -17,20 +17,26 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const restoring = useRef<Promise<AuthUser> | null>(null);
 
   useEffect(() => {
     const clearUser = () => setUser(null);
     window.addEventListener("auth:expired", clearUser);
-    if (!tokenStorage.getRefresh()) {
+    let active = true;
+    const token = tokenStorage.getRefresh();
+    if (!token) {
       setIsLoading(false);
     } else {
-      authApi
-        .loadCurrentUser()
-        .then(setUser)
-        .catch(() => tokenStorage.clear())
-        .finally(() => setIsLoading(false));
+      restoring.current ??= authApi.loadCurrentUser();
+      void restoring.current
+        .then((current) => { if (active && tokenStorage.getRefresh() === token) setUser(current); })
+        .catch(() => { if (active && tokenStorage.getRefresh() === token) tokenStorage.clear(); })
+        .finally(() => { if (active) setIsLoading(false); });
     }
-    return () => window.removeEventListener("auth:expired", clearUser);
+    return () => {
+      active = false;
+      window.removeEventListener("auth:expired", clearUser);
+    };
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -53,8 +59,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           if (refresh) await authApi.logout(refresh);
         } finally {
-          tokenStorage.clear();
-          setUser(null);
+          if (tokenStorage.getRefresh() === refresh) {
+            tokenStorage.clear();
+            setUser(null);
+          }
         }
       },
     }),

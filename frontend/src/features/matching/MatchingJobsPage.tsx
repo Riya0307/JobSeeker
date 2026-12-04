@@ -59,6 +59,7 @@ export default function MatchingJobsPage() {
           ? { ...match, job: { ...match.job, is_saved: !job.is_saved } }
           : match),
       } : current);
+      setRequestVersion((value) => value + 1);
     } catch (reason) { setSaveError(getApiError(reason)); }
     finally { setBusyId(null); }
   }
@@ -86,7 +87,7 @@ export default function MatchingJobsPage() {
                   </JobCard>
                 ))}
               </div>
-              <Pagination light page={page} count={data.count} onChange={(next) => {
+              <Pagination page={page} count={data.count} onChange={(next) => {
                 setParams(next > 1 ? { page: String(next) } : {});
                 window.scrollTo(0, 0);
               }} />
