@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import axios from "axios";
+import { parsingUnavailable, type ParsingRequestError } from "./parsingState";
 import { getApiError } from "../auth/formUtils";
 import { EmptyState, RowsSkeleton, SectionError } from "../../components/dashboard/DashboardStates";
 import WorkspaceDialog from "../../components/WorkspaceDialog";
@@ -39,7 +41,8 @@ export default function ResumesPage() {
   const [reviewing, setReviewing] = useState<Resume | null>(null);
   const [parsed, setParsed] = useState<ParsedResumeData | null>(null);
   const [parsedLoading, setParsedLoading] = useState(false);
-  const [parsedError, setParsedError] = useState("");
+  const [parsedError, setParsedError] = useState<ParsingRequestError | null>(null);
+  const parseInFlight = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -101,31 +104,33 @@ export default function ResumesPage() {
     finally { setDeleteBusy(false); }
   }
 
-  async function requestParse(resume: Resume) {
-    setParsingBusy(resume.id); setError(""); setSuccess("");
+  async function fetchParsing(resume: Resume, action: "parse" | "refresh") {
+    if (parseInFlight.current) return;
+    parseInFlight.current = true;
+    if (reviewing?.id !== resume.id) setParsed(null);
+    setReviewing(resume);
+    setParsedLoading(true);
+    setParsedError(null);
+    if (action === "parse") setParsingBusy(resume.id);
     try {
-      const result = await resumesApi.parseResume(resume.id);
-      setResumes((items) => items.map((item) => item.id === resume.id ? { ...item, parsing_status: result.status } : item));
-      setSuccess(result.status === "completed" ? "Existing parsed results are ready to review." : "Resume parsing was requested.");
-      setReviewing(resume); setParsed(result); setParsedError("");
-    } catch (reason) { setError(getApiError(reason)); }
-    finally { setParsingBusy(null); }
-  }
-
-  async function loadParsed(resume: Resume) {
-    setReviewing(resume); setParsedLoading(true); setParsedError("");
-    try {
-      const result = await resumesApi.getParsedResume(resume.id);
+      const result = action === "parse" ? await resumesApi.parseResume(resume.id) : await resumesApi.getParsedResume(resume.id);
       setParsed(result);
       setResumes((items) => items.map((item) => item.id === resume.id ? { ...item, parsing_status: result.status } : item));
-    } catch (reason) { setParsed(null); setParsedError(getApiError(reason)); }
-    finally { setParsedLoading(false); }
+    } catch (reason) {
+      setParsedError(axios.isAxiosError(reason) && reason.response?.status === 503
+        ? parsingUnavailable(action)
+        : { message: getApiError(reason), retry: action });
+    } finally {
+      parseInFlight.current = false;
+      setParsedLoading(false);
+      setParsingBusy(null);
+    }
   }
 
   async function applyParsed(selection: ParsedDataSelection) {
     if (!reviewing) return;
     try { await resumesApi.applyParsedResume(reviewing.id, selection); setSuccess("Selected resume data was applied to your profile."); }
-    catch (reason) { setParsedError(getApiError(reason)); }
+    catch (reason) { setParsedError({ message: getApiError(reason), retry: "refresh" }); }
   }
 
   function openUpload() {
@@ -156,15 +161,15 @@ export default function ResumesPage() {
                 <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs">
                   <div><dt className="ws-muted">Uploaded</dt><dd><time dateTime={resume.created_at}>{formatDate(resume.created_at)}</time></dd></div>
                   <div><dt className="ws-muted">Updated</dt><dd><time dateTime={resume.updated_at}>{formatDate(resume.updated_at)}</time></dd></div>
-                  <div><dt className="ws-muted">Parsing</dt><dd className="capitalize">{resume.parsing_status ?? "Not requested"}</dd></div>
+                  <div><dt className="ws-muted">Parsing</dt><dd className="capitalize">{resume.parsing_status === "failed" ? "Needs attention" : resume.parsing_status ?? "Not requested"}</dd></div>
                 </dl>
                 <div className="mt-auto pt-4">
                   <div className="ws-divider flex flex-wrap gap-2 border-t pt-3">
                     <button type="button" onClick={() => setViewing(resume)} className="ws-button">View details</button>
                     {resume.parsing_status ? (
-                      <button type="button" onClick={() => void loadParsed(resume)} className="ws-button">Review parsed data</button>
+                      <button type="button" onClick={() => void fetchParsing(resume, "refresh")} className="ws-button">Review parsed data</button>
                     ) : (
-                      <button type="button" disabled={parsingBusy !== null} onClick={() => void requestParse(resume)} className="ws-button">
+                      <button type="button" disabled={parsingBusy !== null} onClick={() => void fetchParsing(resume, "parse")} className="ws-button">
                         {parsingBusy === resume.id ? "Requesting…" : "Parse resume"}
                       </button>
                     )}
@@ -237,8 +242,8 @@ export default function ResumesPage() {
         </WorkspaceDialog>
       )}
       {reviewing && <ParsedResumePanel resume={reviewing} data={parsed} loading={parsedLoading} error={parsedError}
-        onClose={() => { setReviewing(null); setParsed(null); setParsedError(""); }} onRefresh={() => void loadParsed(reviewing)}
-        onRetry={() => void requestParse(reviewing)} onApply={applyParsed} />}
+        onClose={() => { setReviewing(null); setParsed(null); setParsedError(null); }} onRefresh={() => void fetchParsing(reviewing, "refresh")}
+        onRetry={() => void fetchParsing(reviewing, "parse")} onApply={applyParsed} />}
     </main>
   );
 }

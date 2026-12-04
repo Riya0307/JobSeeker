@@ -1,4 +1,7 @@
+import logging
+
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -7,6 +10,10 @@ from apps.candidates.models import CandidateProfile
 
 from .models import Resume, ResumeParsedData
 from .serializers import ApplyParsedDataSerializer, ResumeParsedDataSerializer, ResumeSerializer
+
+
+logger = logging.getLogger(__name__)
+QUEUE_UNAVAILABLE = "Resume parsing could not be queued. Please try again."
 
 
 class ResumeViewSet(viewsets.ModelViewSet):
@@ -82,30 +89,52 @@ class ResumeViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("post",), url_path="parse")
     def parse(self, request, pk=None):
         resume = self.get_object()
-        from .parsing import PARSER_VERSION, compute_file_hash
+        from .parsing import PARSER_VERSION, STORAGE_UNAVAILABLE, ResumeStorageError, compute_file_hash
         from .tasks import parse_resume_task
 
-        file_hash = compute_file_hash(resume)
-        parsed, created = ResumeParsedData.objects.get_or_create(
-            resume=resume,
-            defaults={"parser_version": PARSER_VERSION, "file_hash": file_hash},
-        )
-        if parsed.status == parsed.Status.COMPLETED and parsed.file_hash == file_hash and parsed.parser_version == PARSER_VERSION:
-            return Response(ResumeParsedDataSerializer(parsed).data)
-        if not created and parsed.status in {parsed.Status.PENDING, parsed.Status.PROCESSING} and parsed.file_hash == file_hash and parsed.parser_version == PARSER_VERSION:
-            return Response(ResumeParsedDataSerializer(parsed).data, status=status.HTTP_202_ACCEPTED)
-        parsed.status = parsed.Status.PENDING
-        parsed.parser_version = PARSER_VERSION
-        parsed.file_hash = file_hash
-        parsed.parsing_error = ""
-        parsed.save()
+        with transaction.atomic():
+            resume = self.get_queryset().select_for_update().filter(pk=resume.pk).first()
+            if resume is None:
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            try:
+                file_hash = compute_file_hash(resume)
+            except ResumeStorageError as exc:
+                logger.warning("Resume %s storage unavailable (%s)", resume.pk, type(exc.__cause__).__name__)
+                return Response({"detail": STORAGE_UNAVAILABLE}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+            parsed, created = ResumeParsedData.objects.get_or_create(
+                resume=resume,
+                defaults={"parser_version": PARSER_VERSION, "file_hash": file_hash},
+            )
+            same_input = parsed.file_hash == file_hash and parsed.parser_version == PARSER_VERSION
+            if same_input and parsed.status == parsed.Status.COMPLETED:
+                return Response(ResumeParsedDataSerializer(parsed).data)
+            if same_input and not created and parsed.status in {parsed.Status.PENDING, parsed.Status.PROCESSING}:
+                return Response(ResumeParsedDataSerializer(parsed).data, status=status.HTTP_202_ACCEPTED)
+            parsed.status = parsed.Status.PENDING
+            parsed.parser_version = PARSER_VERSION
+            parsed.file_hash = file_hash
+            parsed.parsing_error = ""
+            parsed.save()
         try:
             parse_resume_task.delay(resume.id)
-        except Exception:
-            parsed.status = parsed.Status.FAILED
-            parsed.parsing_error = "Resume parsing could not be queued. Please try again."
-            parsed.save(update_fields=("status", "parsing_error", "updated_at"))
-            return Response(ResumeParsedDataSerializer(parsed).data, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except Exception as exc:
+            logger.warning("Resume %s queue publish failed (%s)", resume.pk, type(exc).__name__)
+            # A broker can accept the job before reporting a connection failure.
+            # Preserve progress if a worker already claimed it.
+            failed_at = timezone.now()
+            updated = ResumeParsedData.objects.filter(
+                pk=parsed.pk, status=parsed.Status.PENDING, updated_at=parsed.updated_at,
+            ).update(
+                status=parsed.Status.FAILED,
+                parsing_error=QUEUE_UNAVAILABLE,
+                updated_at=failed_at,
+            )
+            if updated:
+                parsed.status = parsed.Status.FAILED
+                parsed.parsing_error = QUEUE_UNAVAILABLE
+                parsed.updated_at = failed_at
+                return Response(ResumeParsedDataSerializer(parsed).data, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         return Response(ResumeParsedDataSerializer(parsed).data, status=status.HTTP_202_ACCEPTED)
 
     @action(detail=True, methods=("get",), url_path="parsed")

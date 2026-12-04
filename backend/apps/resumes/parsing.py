@@ -1,9 +1,10 @@
 import hashlib
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -14,10 +15,18 @@ from .models import Resume, ResumeParsedData
 
 
 PARSER_VERSION = "1.0"
+STORAGE_UNAVAILABLE = "The resume file is temporarily unavailable. Please try again."
+PERSISTENCE_UNAVAILABLE = "Resume parsing results could not be saved. Please try again."
+logger = logging.getLogger(__name__)
 
 
 class ResumeParsingError(Exception):
     pass
+
+
+class ResumeStorageError(ResumeParsingError):
+    def __init__(self):
+        super().__init__(STORAGE_UNAVAILABLE)
 
 
 @dataclass(frozen=True)
@@ -40,7 +49,7 @@ def compute_file_hash(resume: Resume) -> str:
             for chunk in iter(lambda: source.read(1024 * 1024), b""):
                 digest.update(chunk)
     except (OSError, ValueError) as exc:
-        raise ResumeParsingError("The resume file could not be read.") from exc
+        raise ResumeStorageError() from exc
     return digest.hexdigest()
 
 
@@ -48,7 +57,9 @@ def extract_pdf_text(resume: Resume) -> str:
     try:
         with resume.file.storage.open(resume.file.name, "rb") as source:
             pages = [(page.extract_text() or "") for page in PdfReader(source).pages]
-    except (PdfReadError, OSError, ValueError, TypeError) as exc:
+    except OSError as exc:
+        raise ResumeStorageError() from exc
+    except (PdfReadError, ValueError, TypeError) as exc:
         raise ResumeParsingError("The uploaded PDF could not be parsed.") from exc
     text = "\n\n".join(pages).replace("\x00", " ")
     lines = [re.sub(r"[\t\v\f\r ]+", " ", line).strip() for line in text.split("\n")]
@@ -152,12 +163,21 @@ def parse_structured_text(text: str) -> ParsedResume:
 
 
 def parse_resume(resume_id: int) -> dict:
-    resume = Resume.objects.get(pk=resume_id)
-    file_hash = compute_file_hash(resume)
     with transaction.atomic():
+        resume = Resume.objects.select_for_update().filter(pk=resume_id).first()
+        if resume is None:
+            return {"resume_id": resume_id, "status": "missing", "cached": False}
         state, _ = ResumeParsedData.objects.select_for_update().get_or_create(
             resume=resume, defaults={"parser_version": PARSER_VERSION}
         )
+        try:
+            file_hash = compute_file_hash(resume)
+        except Exception as exc:
+            if state.status == state.Status.PENDING:
+                state.status = state.Status.FAILED
+                state.parsing_error = _failure_message(resume_id, exc)
+                state.save(update_fields=("status", "parsing_error", "updated_at"))
+            return {"resume_id": resume_id, "status": state.status, "cached": False}
         if state.status == state.Status.COMPLETED and state.file_hash == file_hash and state.parser_version == PARSER_VERSION:
             return {"resume_id": resume_id, "status": state.status, "cached": True}
         if state.status == state.Status.PROCESSING and state.file_hash == file_hash and state.parser_version == PARSER_VERSION:
@@ -167,15 +187,21 @@ def parse_resume(resume_id: int) -> dict:
         state.parser_version = PARSER_VERSION
         state.parsing_error = ""
         state.save()
+    claim = ResumeParsedData.objects.filter(
+        pk=state.pk, status=state.Status.PROCESSING, file_hash=file_hash,
+        parser_version=PARSER_VERSION, updated_at=state.updated_at,
+    )
     try:
         parsed = parse_structured_text(extract_pdf_text(resume))
         if not parsed.text:
             raise ResumeParsingError("No extractable text was found. Scanned PDFs require OCR, which is not supported.")
-        current_hash = compute_file_hash(Resume.objects.get(pk=resume_id))
-        if current_hash != file_hash:
-            raise ResumeParsingError("The resume file changed during parsing. Please try again.")
         with transaction.atomic():
-            state = ResumeParsedData.objects.select_for_update().get(resume_id=resume_id)
+            current = Resume.objects.select_for_update().filter(pk=resume_id).first()
+            state = claim.select_for_update().first()
+            if current is None or state is None:
+                return {"resume_id": resume_id, "status": "superseded", "cached": False}
+            if current.file.name != resume.file.name or compute_file_hash(current) != file_hash:
+                raise ResumeParsingError("The resume file changed during parsing. Please try again.")
             for field in ("skills", "job_titles", "companies", "employment_history", "education", "projects", "certifications", "estimated_experience_months"):
                 setattr(state, field, getattr(parsed, field))
             state.extracted_text = parsed.text
@@ -184,11 +210,21 @@ def parse_resume(resume_id: int) -> dict:
             state.parsing_error = ""
             state.save()
     except Exception as exc:
-        message = str(exc) if isinstance(exc, ResumeParsingError) else "The resume could not be parsed."
-        ResumeParsedData.objects.filter(resume_id=resume_id).update(
-            status=ResumeParsedData.Status.FAILED, parsing_error=message[:1000], extracted_at=None
+        updated = claim.update(
+            status=ResumeParsedData.Status.FAILED, parsing_error=_failure_message(resume_id, exc),
+            extracted_at=None, updated_at=timezone.now(),
         )
-        if not isinstance(exc, ResumeParsingError):
-            raise
-    state.refresh_from_db()
+        return {"resume_id": resume_id, "status": ResumeParsedData.Status.FAILED if updated else "superseded", "cached": False}
     return {"resume_id": resume_id, "status": state.status, "cached": False}
+
+
+def _failure_message(resume_id: int, exc: Exception) -> str:
+    if isinstance(exc, ResumeParsingError) and not isinstance(exc, ResumeStorageError):
+        return str(exc)
+    error_type = type(exc.__cause__ or exc).__name__
+    logger.warning("Resume %s parsing failed (%s)", resume_id, error_type)
+    if isinstance(exc, ResumeStorageError):
+        return STORAGE_UNAVAILABLE
+    if isinstance(exc, DatabaseError):
+        return PERSISTENCE_UNAVAILABLE
+    return "The resume could not be parsed."
